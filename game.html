@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Running Game</title>
+    <style>
+        body { margin: 0; overflow: hidden; font-family: 'Inter', sans-serif; background-color: #1a1a1a; color: white; }
+        canvas { display: block; }
+        #game-info {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            gap: 40px;
+            font-size: 1.5em;
+            color: white;
+            z-index: 10;
+        }
+        .info-item {
+            background-color: rgba(0, 0, 0, 0.5);
+            padding: 10px 20px;
+            border-radius: 10px;
+            text-align: center;
+        }
+        #message-box {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background-color: rgba(0, 0, 0, 0.8);
+            padding: 40px;
+            border-radius: 20px;
+            text-align: center;
+            display: none;
+            z-index: 20;
+            font-size: 2em;
+        }
+        #message-box button {
+            margin-top: 20px;
+            padding: 10px 20px;
+            font-size: 0.8em;
+            background-color: #333;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+        #message-box button:hover {
+            background-color: #555;
+        }
+        .container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div id="game-info">
+            <div class="info-item">Score: <span id="score">0</span></div>
+            <div class="info-item">Distance: <span id="distance">0</span>m</div>
+        </div>
+        <div id="message-box">
+            <h2 id="message-text">Game Over</h2>
+            <p id="final-score">Final Score: 0</p>
+            <button onclick="window.location.reload()">Restart Game</button>
+        </div>
+        <canvas id="gameCanvas"></canvas>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script>
+        window.onload = function() {
+            // --- Game Variables ---
+            let scene, camera, renderer;
+            let player;
+            const obstacles = [];
+            const coins = [];
+            let score = 0;
+            let distance = 0;
+            let lastSpawnTime = 0;
+            let isGameOver = false;
+            let gameSpeed = 0.1;
+
+            // --- Game State Elements ---
+            const scoreElement = document.getElementById('score');
+            const distanceElement = document.getElementById('distance');
+            const messageBox = document.getElementById('message-box');
+            const messageText = document.getElementById('message-text');
+            const finalScoreElement = document.getElementById('final-score');
+
+            // --- Game Initialization ---
+            function init() {
+                // Scene setup
+                scene = new THREE.Scene();
+                scene.background = new THREE.Color(0x222222);
+
+                // Camera setup
+                camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+                camera.position.set(0, 3, 10);
+                camera.lookAt(0, 0, 0);
+
+                // Renderer setup
+                renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('gameCanvas'), antialias: true });
+                renderer.setSize(window.innerWidth, window.innerHeight);
+
+                // Lighting
+                const ambientLight = new THREE.AmbientLight(0x404040);
+                scene.add(ambientLight);
+                const directionalLight = new THREE.DirectionalLight(0xffffff, 1);
+                directionalLight.position.set(5, 5, 5);
+                scene.add(directionalLight);
+
+                // Player character
+                const playerGeometry = new THREE.BoxGeometry(1, 1, 1);
+                const playerMaterial = new THREE.MeshLambertMaterial({ color: 0x00ff00 });
+                player = new THREE.Mesh(playerGeometry, playerMaterial);
+                player.position.y = 0.5;
+                player.position.z = 5;
+                scene.add(player);
+
+                // Ground plane
+                const groundGeometry = new THREE.PlaneGeometry(500, 500);
+                const groundMaterial = new THREE.MeshLambertMaterial({ color: 0x888888, side: THREE.DoubleSide });
+                const ground = new THREE.Mesh(groundGeometry, groundMaterial);
+                ground.rotation.x = -Math.PI / 2;
+                ground.receiveShadow = true;
+                scene.add(ground);
+
+                // Event Listeners
+                window.addEventListener('keydown', onKeyDown);
+                window.addEventListener('resize', onWindowResize);
+
+                // Start the game loop
+                animate();
+            }
+
+            // --- Game Logic ---
+            function animate() {
+                if (isGameOver) {
+                    renderer.setAnimationLoop(null);
+                    return;
+                }
+
+                renderer.setAnimationLoop(animate);
+
+                // Update game state
+                distance += gameSpeed;
+                distanceElement.textContent = Math.floor(distance);
+
+                // Move obstacles and coins
+                obstacles.forEach(obstacle => {
+                    obstacle.position.z += gameSpeed * 10;
+                });
+                coins.forEach(coin => {
+                    coin.position.z += gameSpeed * 10;
+                });
+
+                // Remove far-away obstacles and coins
+                for (let i = obstacles.length - 1; i >= 0; i--) {
+                    if (obstacles[i].position.z > camera.position.z) {
+                        scene.remove(obstacles[i]);
+                        obstacles.splice(i, 1);
+                    }
+                }
+                for (let i = coins.length - 1; i >= 0; i--) {
+                    if (coins[i].position.z > camera.position.z) {
+                        scene.remove(coins[i]);
+                        coins.splice(i, 1);
+                    }
+                }
+
+                // Spawning
+                const currentTime = Date.now();
+                if (currentTime - lastSpawnTime > 1500 - (gameSpeed * 100)) {
+                    spawnObstacleOrCoin();
+                    lastSpawnTime = currentTime;
+                }
+
+                // Collision detection
+                checkCollisions();
+
+                // Increase game speed over time
+                gameSpeed += 0.00005;
+
+                // Render the scene
+                renderer.render(scene, camera);
+            }
+
+            function onKeyDown(event) {
+                if (isGameOver) return;
+                const moveSpeed = 1;
+                switch (event.key) {
+                    case 'ArrowLeft':
+                        if (player.position.x > -2) {
+                            player.position.x -= moveSpeed;
+                        }
+                        break;
+                    case 'ArrowRight':
+                        if (player.position.x < 2) {
+                            player.position.x += moveSpeed;
+                        }
+                        break;
+                }
+            }
+
+            function onWindowResize() {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            }
+
+            function spawnObstacleOrCoin() {
+                const zPos = -100;
+                const xPos = Math.random() * 4 - 2; // -2 to 2
+                
+                if (Math.random() < 0.7) { // 70% chance to spawn an obstacle
+                    const obstacleGeometry = new THREE.BoxGeometry(Math.random() * 1.5 + 0.5, Math.random() * 1.5 + 0.5, 1);
+                    const obstacleMaterial = new THREE.MeshLambertMaterial({ color: 0xff0000 });
+                    const obstacle = new THREE.Mesh(obstacleGeometry, obstacleMaterial);
+                    obstacle.position.set(xPos, obstacleGeometry.parameters.height / 2, zPos);
+                    obstacles.push(obstacle);
+                    scene.add(obstacle);
+                } else { // 30% chance to spawn a coin
+                    const coinGeometry = new THREE.CylinderGeometry(0.5, 0.5, 0.2, 16);
+                    const coinMaterial = new THREE.MeshLambertMaterial({ color: 0xffd700 });
+                    const coin = new THREE.Mesh(coinGeometry, coinMaterial);
+                    coin.rotation.x = Math.PI / 2;
+                    coin.position.set(xPos, 0.5, zPos);
+                    coins.push(coin);
+                    scene.add(coin);
+                }
+            }
+
+            function checkCollisions() {
+                const playerBox = new THREE.Box3().setFromObject(player);
+
+                // Obstacle collision
+                for (let i = obstacles.length - 1; i >= 0; i--) {
+                    const obstacle = obstacles[i];
+                    const obstacleBox = new THREE.Box3().setFromObject(obstacle);
+                    if (playerBox.intersectsBox(obstacleBox)) {
+                        gameOver();
+                        return;
+                    }
+                }
+
+                // Coin collision
+                for (let i = coins.length - 1; i >= 0; i--) {
+                    const coin = coins[i];
+                    const coinBox = new THREE.Box3().setFromObject(coin);
+                    if (playerBox.intersectsBox(coinBox)) {
+                        score += 10;
+                        scoreElement.textContent = score;
+                        scene.remove(coin);
+                        coins.splice(i, 1);
+                    }
+                }
+            }
+
+            function gameOver() {
+                isGameOver = true;
+                messageText.textContent = "Game Over";
+                finalScoreElement.textContent = "Final Score: " + score;
+                messageBox.style.display = 'block';
+            }
+
+            init();
+        };
+    </script>
+</body>
+</html>
