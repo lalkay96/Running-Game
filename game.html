@@ -5,7 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Running Game</title>
     <style>
-        body { margin: 0; overflow: hidden; font-family: 'Inter', sans-serif; background-color: #1a1a1a; color: white; }
+        body {
+            margin: 0;
+            overflow: hidden;
+            font-family: 'Inter', sans-serif;
+            background-color: #1a1a1a;
+            color: white;
+        }
         canvas { display: block; }
         #game-info {
             position: absolute;
@@ -63,6 +69,7 @@
         <div id="game-info">
             <div class="info-item">Score: <span id="score">0</span></div>
             <div class="info-item">Distance: <span id="distance">0</span>m</div>
+            <div class="info-item">High Score: <span id="high-score">0</span></div>
         </div>
         <div id="message-box">
             <h2 id="message-text">Game Over</h2>
@@ -80,8 +87,10 @@
             let player;
             const obstacles = [];
             const coins = [];
+            const roadLines = [];
             let score = 0;
             let distance = 0;
+            let highScore = 0;
             let lastSpawnTime = 0;
             let isGameOver = false;
             let gameSpeed = 0.1;
@@ -89,12 +98,20 @@
             // --- Game State Elements ---
             const scoreElement = document.getElementById('score');
             const distanceElement = document.getElementById('distance');
+            const highScoreElement = document.getElementById('high-score');
             const messageBox = document.getElementById('message-box');
             const messageText = document.getElementById('message-text');
             const finalScoreElement = document.getElementById('final-score');
 
             // --- Game Initialization ---
             function init() {
+                // Load high score from local storage
+                const savedHighScore = localStorage.getItem('highScore');
+                if (savedHighScore) {
+                    highScore = parseInt(savedHighScore, 10);
+                }
+                highScoreElement.textContent = highScore;
+
                 // Scene setup
                 scene = new THREE.Scene();
                 scene.background = new THREE.Color(0x222222);
@@ -123,13 +140,33 @@
                 player.position.z = 5;
                 scene.add(player);
 
-                // Ground plane
-                const groundGeometry = new THREE.PlaneGeometry(500, 500);
-                const groundMaterial = new THREE.MeshLambertMaterial({ color: 0x888888, side: THREE.DoubleSide });
-                const ground = new THREE.Mesh(groundGeometry, groundMaterial);
-                ground.rotation.x = -Math.PI / 2;
-                ground.receiveShadow = true;
-                scene.add(ground);
+                // Road plane
+                const roadGeometry = new THREE.PlaneGeometry(10, 500);
+                const roadMaterial = new THREE.MeshLambertMaterial({ color: 0x333333, side: THREE.DoubleSide });
+                const road = new THREE.Mesh(roadGeometry, roadMaterial);
+                road.rotation.x = -Math.PI / 2;
+                road.receiveShadow = true;
+                scene.add(road);
+
+                // Side grass
+                const grassGeometry = new THREE.PlaneGeometry(500, 500);
+                const grassMaterial = new THREE.MeshLambertMaterial({ color: 0x228B22, side: THREE.DoubleSide });
+                const grass = new THREE.Mesh(grassGeometry, grassMaterial);
+                grass.rotation.x = -Math.PI / 2;
+                grass.position.z = 0;
+                grass.position.y = -0.01; // Slightly lower than the road
+                scene.add(grass);
+
+                // Road lane markers
+                const laneLineMaterial = new THREE.MeshLambertMaterial({ color: 0xffff00 });
+                const numLines = 50;
+                for (let i = 0; i < numLines; i++) {
+                    const lineGeometry = new THREE.BoxGeometry(0.2, 0.1, 2);
+                    const line = new THREE.Mesh(lineGeometry, laneLineMaterial);
+                    line.position.set(0, 0.05, -i * 10);
+                    roadLines.push(line);
+                    scene.add(line);
+                }
 
                 // Event Listeners
                 window.addEventListener('keydown', onKeyDown);
@@ -152,13 +189,20 @@
                 distance += gameSpeed;
                 distanceElement.textContent = Math.floor(distance);
 
-                // Move obstacles and coins
+                // Move obstacles, coins, and road lines
                 obstacles.forEach(obstacle => {
                     obstacle.position.z += gameSpeed * 10;
                 });
                 coins.forEach(coin => {
                     coin.position.z += gameSpeed * 10;
                 });
+                roadLines.forEach(line => {
+                    line.position.z += gameSpeed * 10;
+                    if (line.position.z > camera.position.z + 5) {
+                        line.position.z = -100;
+                    }
+                });
+
 
                 // Remove far-away obstacles and coins
                 for (let i = obstacles.length - 1; i >= 0; i--) {
@@ -266,6 +310,15 @@
                 isGameOver = true;
                 messageText.textContent = "Game Over";
                 finalScoreElement.textContent = "Final Score: " + score;
+
+                // Check and save high score
+                if (score > highScore) {
+                    highScore = score;
+                    localStorage.setItem('highScore', highScore);
+                    highScoreElement.textContent = highScore;
+                    messageText.textContent = "New High Score!";
+                }
+
                 messageBox.style.display = 'block';
             }
 
